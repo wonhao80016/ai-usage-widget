@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Settings</title>
+    <link rel="stylesheet" href="/src/settings.css" />
+  </head>
+  <body>
+    <form id="form" class="settings">
+      <h1>Settings</h1>
+
+      <fieldset>
+        <legend>Polling</legend>
+        <label>Poll interval (seconds)
+          <input name="pollIntervalSec" type="number" min="10" step="1" required />
+        </label>
+        <label>Mark stale after (seconds)
+          <input name="staleAfterSec" type="number" min="10" step="1" required />
+        </label>
+        <label>Warn thresholds (%, comma separated)
+          <input name="warnThresholds" type="text" placeholder="75,90,100" required />
+        </label>
+        <label class="check">
+          <input name="debugRaw" type="checkbox" /> Keep raw API responses in snapshots
+        </label>
+        <label class="check">
+          <input name="showAccountEmail" type="checkbox" /> Show account email on each card
+        </label>
+      </fieldset>
+
+      <fieldset>
+        <legend>Widget</legend>
+        <label>Layout
+          <select name="layout">
+            <option value="vertical">Vertical (stacked)</option>
+            <option value="horizontal">Horizontal (side by side)</option>
+          </select>
+        </label>
+        <label>Width (height follows the content)
+          <input name="widgetWidth" type="number" min="120" max="2000" required />
+        </label>
+        <label>Desktop mode
+          <select name="desktopMode">
+            <option value="topmost">Always on top</option>
+            <option value="wallpaper">Pinned to desktop (behind windows)</option>
+          </select>
+        </label>
+        <p class="hint">
+          Pinned to desktop and click-through both make the widget unclickable. To get back:
+          left-click the tray icon, press the settings shortcut, or use the tray menu.
+        </p>
+        <label class="check">
+          <input name="clickThrough" type="checkbox" /> Click-through (mouse passes to windows beneath)
+        </label>
+        <label class="check">
+          <input name="showSystemStats" type="checkbox" /> Show system monitor (CPU, RAM, network, disk, top processes)
+        </label>
+        <label>Show/hide widget shortcut
+          <input name="toggleShortcut" type="text" placeholder="ctrl+alt+u" required />
+        </label>
+        <label>Open settings shortcut (works even when the widget cannot be clicked)
+          <input name="settingsShortcut" type="text" placeholder="ctrl+alt+s" required />
+        </label>
+      </fieldset>
+
+      <fieldset>
+        <legend>Startup</legend>
+        <label class="check">
+          <input name="launchAtLogin" type="checkbox" /> Start automatically when I sign in to Windows
+        </label>
+      </fieldset>
+
+      <fieldset>
+        <legend>Accounts</legend>
+        <p class="hint">Accounts are edited in the config file. Restart the app after changing them.</p>
+        <code id="config-path">...</code>
+      </fieldset>
+
+      <div class="actions">
+        <span id="status" class="status"></span>
+        <button type="button" id="btn-close">Close</button>
+        <button type="submit" id="btn-save" class="primary">Save</button>
+      </div>
+    </form>
+    <script type="module" src="/src/settings.ts"></script>
+  </body>
+</html>

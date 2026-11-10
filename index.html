@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>AI Integrity Surface</title>
+    <link rel="stylesheet" href="/src/styles.css" />
+  </head>
+  <body>
+    <div id="app">
+      <header class="bar">
+        <span class="bar-title">usage</span>
+        <span class="bar-spacer"></span>
+        <button id="btn-refresh" class="bar-btn" title="Refresh">&#8635;</button>
+        <button id="btn-settings" class="bar-btn" title="Settings">&#9881;</button>
+      </header>
+      <section id="sysmon" class="sysmon" hidden>
+        <div class="sys-top">
+          <div class="gauge" id="gauge-cpu">
+            <div class="ring">
+              <svg viewBox="0 0 64 64" aria-hidden="true">
+                <circle class="ring-track" cx="32" cy="32" r="27" pathLength="100" />
+                <circle class="ring-fill" cx="32" cy="32" r="27" pathLength="100" />
+              </svg>
+              <span class="ring-value">--</span>
+            </div>
+            <span class="gauge-label">CPU</span>
+            <span class="gauge-sub"></span>
+          </div>
+          <div class="gauge" id="gauge-ram">
+            <div class="ring">
+              <svg viewBox="0 0 64 64" aria-hidden="true">
+                <circle class="ring-track" cx="32" cy="32" r="27" pathLength="100" />
+                <circle class="ring-fill" cx="32" cy="32" r="27" pathLength="100" />
+              </svg>
+              <span class="ring-value">--</span>
+            </div>
+            <span class="gauge-label">RAM</span>
+            <span class="gauge-sub"></span>
+          </div>
+          <div class="sys-side">
+            <div class="sys-net">
+              <span><span class="sys-arrow">&#8593;</span> <span id="net-up">--</span></span>
+              <span><span class="sys-arrow">&#8595;</span> <span id="net-down">--</span></span>
+            </div>
+            <div id="sys-disk" class="sys-disk">
+              <div class="sys-disk-head">
+                <span id="disk-label">disk</span>
+                <span id="disk-free">--</span>
+              </div>
+              <div class="bar-track"><div id="disk-fill" class="bar-fill" style="width:0%"></div></div>
+            </div>
+          </div>
+        </div>
+        <div class="sys-caption">top processes</div>
+        <ol id="procs" class="procs"></ol>
+      </section>
+      <main id="accounts" data-layout="vertical"></main>
+      <footer id="status" class="status"></footer>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

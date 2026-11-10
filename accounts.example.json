@@ -1,0 +1,39 @@
+{
+  "settings": {
+    "pollIntervalSec": 300,
+    "staleAfterSec": 900,
+    "warnThresholds": [75, 90, 100],
+    "desktopMode": "topmost",
+    "toggleShortcut": "ctrl+alt+u",
+    "settingsShortcut": "ctrl+alt+s",
+    "debugRaw": false,
+    "layout": "vertical",
+    "widgetWidth": 340,
+    "clickThrough": false,
+    "showAccountEmail": true,
+    "launchAtLogin": false
+  },
+  "accounts": [
+    {
+      "id": "claude-main",
+      "provider": "claude",
+      "label": "Claude 工作",
+      "configDir": "C:\\Users\\wonha\\.claude",
+      "color": "#d97757"
+    },
+    {
+      "id": "claude-personal",
+      "provider": "claude",
+      "label": "Claude 個人",
+      "configDir": "C:\\Users\\wonha\\.claude-personal",
+      "color": "#e8a87c"
+    },
+    {
+      "id": "codex-main",
+      "provider": "codex",
+      "label": "Codex Pro",
+      "configDir": "C:\\Users\\wonha\\.codex",
+      "color": "#10a37f"
+    }
+  ]
+}
