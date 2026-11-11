@@ -23,7 +23,6 @@ webview 改用嚴格 CSP 並縮減權限（細節見 open-items O4、O7、O12、
 
 ```powershell
 npm install
-npm run gen-icons        # 產生佔位圖示；正式圖示用 npm run tauri icon <png>
 npm run tauri dev
 ```
 
@@ -93,7 +92,7 @@ src-tauri/src/
   provider/mod.rs             ProviderAdapter trait 與正規化型別
   provider/claude.rs          Claude adapter（usage API、stats-cache.json）
   provider/codex.rs           Codex adapter（usage API、state_*.sqlite）
-scripts/gen-placeholder-icons.mjs
+scripts/gen-icons.mjs         由 src-tauri/icons/icon.svg 重新產生 icon.ico／icon.png
 docs/                         設計建議書、研究報告、open-items
 ```
 
