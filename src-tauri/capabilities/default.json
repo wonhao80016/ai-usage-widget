@@ -4,12 +4,6 @@
   "description": "Widget and settings windows: visibility and usage commands.",
   "windows": ["main", "settings"],
   "permissions": [
-    "core:default",
-    "core:window:allow-set-always-on-top",
-    "core:window:allow-set-ignore-cursor-events",
-    "notification:default",
-    "global-shortcut:allow-register",
-    "global-shortcut:allow-unregister",
-    "global-shortcut:allow-is-registered"
+    "core:default"
   ]
 }

@@ -34,22 +34,32 @@ function windowLabel(kind: WindowKind): string {
   return kind.other;
 }
 
+const MAX_DURATION_DAYS = 30;
+
+function formatDuration(secs: number): string {
+  if (secs < 60) return "<1m";
+  const days = Math.floor(secs / 86_400);
+  if (days > MAX_DURATION_DAYS) return `>${MAX_DURATION_DAYS}d`;
+  const h = Math.floor((secs % 86_400) / 3600);
+  const m = Math.floor((secs % 3600) / 60);
+  if (days > 0) return `${days}d ${h}h`;
+  return h > 0 ? `${h}h ${m}m` : `${m}m`;
+}
+
+function secondsUntil(epochSecs: number): number {
+  return epochSecs - Math.floor(Date.now() / 1000);
+}
+
 function formatCountdown(resetsAt: number | null): string {
   if (resetsAt === null) return "--";
-  const secs = resetsAt - Math.floor(Date.now() / 1000);
-  if (secs <= 0) return "resetting";
-  const h = Math.floor(secs / 3600);
-  const m = Math.floor((secs % 3600) / 60);
-  return h > 0 ? `${h}h ${m}m` : `${m}m`;
+  const secs = secondsUntil(resetsAt);
+  return secs <= 0 ? "resetting" : formatDuration(secs);
 }
 
 function formatEta(eta: number | null): string {
   if (eta === null) return "";
-  const secs = eta - Math.floor(Date.now() / 1000);
-  if (secs <= 0) return "exhausted";
-  const h = Math.floor(secs / 3600);
-  const m = Math.floor((secs % 3600) / 60);
-  return `hits 100% in ${h > 0 ? `${h}h ` : ""}${m}m`;
+  const secs = secondsUntil(eta);
+  return secs <= 0 ? "exhausted" : `hits 100% in ${formatDuration(secs)}`;
 }
 
 function severity(pct: number): string {
@@ -64,7 +74,7 @@ function renderWindow(w: LimitWindow): string {
   return `
     <div class="win ${severity(pct)}">
       <div class="win-head">
-        <span class="win-kind">${windowLabel(w.kind)}</span>
+        <span class="win-kind">${esc(windowLabel(w.kind))}</span>
         <span class="win-pct">${pct.toFixed(0)}%</span>
         <span class="win-reset">resets in ${formatCountdown(w.resetsAt)}</span>
       </div>
@@ -73,11 +83,43 @@ function renderWindow(w: LimitWindow): string {
     </div>`;
 }
 
+interface Unit {
+  size: number;
+  suffix: string;
+  digits: number;
+}
+
+// Units must be sorted ascending, starting with size 1, each `base` times the previous.
+function formatScaled(n: number, base: number, units: Unit[]): string {
+  let i = units.length - 1;
+  while (i > 0 && n < units[i].size) i--;
+  if (i < units.length - 1 && Number((n / units[i].size).toFixed(units[i].digits)) >= base) i++;
+  const unit = units[i];
+  return `${(n / unit.size).toFixed(unit.digits)}${unit.suffix}`;
+}
+
+const TOKEN_UNITS: Unit[] = [
+  { size: 1, suffix: "", digits: 0 },
+  { size: 1e3, suffix: "k", digits: 0 },
+  { size: 1e6, suffix: "M", digits: 1 },
+  { size: 1e9, suffix: "B", digits: 1 },
+];
+
+const BYTE_UNITS: Unit[] = [
+  { size: 1, suffix: " B", digits: 0 },
+  { size: 1024, suffix: " KB", digits: 0 },
+  { size: 1024 ** 2, suffix: " MB", digits: 0 },
+  { size: 1024 ** 3, suffix: " GB", digits: 1 },
+];
+
+const RATE_UNITS: Unit[] = [
+  { size: 1, suffix: " B/s", digits: 0 },
+  { size: 1024, suffix: " KB/s", digits: 0 },
+  { size: 1024 ** 2, suffix: " MB/s", digits: 1 },
+];
+
 function formatTokens(n: number): string {
-  if (n >= 1_000_000_000) return `${(n / 1_000_000_000).toFixed(1)}B`;
-  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
-  if (n >= 1_000) return `${(n / 1_000).toFixed(0)}k`;
-  return String(n);
+  return formatScaled(n, 1000, TOKEN_UNITS);
 }
 
 function renderLocal(local: LocalUsage | null): string {
@@ -94,19 +136,22 @@ function esc(text: string): string {
   return text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 }
 
+const HEX_COLOR = /^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
+
 function renderAccount(a: AccountSnapshot): string {
-  const color = a.color ?? "#888";
-  const badge = a.status === "ok" ? "" : `<span class="badge ${a.status}">${a.status}</span>`;
+  const color = a.color !== null && HEX_COLOR.test(a.color) ? a.color : "#888";
+  const status = esc(a.status);
+  const badge = a.status === "ok" ? "" : `<span class="badge ${status}">${status}</span>`;
   const email = settings?.showAccountEmail !== false ? (a.identity?.email ?? "") : "";
   const emailEl = email ? `<span class="email" title="${esc(email)}">${esc(email)}</span>` : "";
   const body =
     a.limits && a.limits.windows.length > 0
       ? a.limits.windows.map(renderWindow).join("")
-      : `<div class="empty">${a.error ?? "no data yet"}</div>`;
+      : `<div class="empty">${esc(a.error ?? "no data yet")}</div>`;
   const failed = a.status === "error" || a.status === "stale";
-  const err = failed && a.limits && a.error ? `<div class="err">${a.error}</div>` : "";
+  const err = failed && a.limits && a.error ? `<div class="err">${esc(a.error)}</div>` : "";
   return `
-    <section class="account ${a.status}" style="--accent:${color}">
+    <section class="account ${status}" style="--accent:${color}">
       <div class="account-head">
         <span class="dot"></span>
         <span class="label">${esc(a.label)}</span>
@@ -142,17 +187,11 @@ const ramGauge = gauge("gauge-ram");
 let lastProcsHtml = "";
 
 function formatBytes(n: number): string {
-  if (n >= 1024 ** 3) return `${(n / 1024 ** 3).toFixed(1)} GB`;
-  if (n >= 1024 ** 2) return `${(n / 1024 ** 2).toFixed(0)} MB`;
-  if (n >= 1024) return `${(n / 1024).toFixed(0)} KB`;
-  return `${n.toFixed(0)} B`;
+  return formatScaled(n, 1024, BYTE_UNITS);
 }
 
 function formatRate(n: number | null): string {
-  if (n === null) return "--";
-  if (n >= 1024 ** 2) return `${(n / 1024 ** 2).toFixed(1)} MB/s`;
-  if (n >= 1024) return `${(n / 1024).toFixed(0)} KB/s`;
-  return `${n.toFixed(0)} B/s`;
+  return n === null ? "--" : formatScaled(n, 1024, RATE_UNITS);
 }
 
 function updateGauge(g: Gauge, pct: number | null, sub: string): void {

@@ -30,9 +30,9 @@ mod imp {
         CreateRoundRectRgn, DeleteObject, ScreenToClient, SetWindowRgn,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
-        EnumWindows, FindWindowA, FindWindowExA, GetAncestor, GetWindowRect, SendMessageTimeoutA,
-        SetParent, SetWindowPos, GA_PARENT, HWND_TOP, SMTO_NORMAL, SWP_FRAMECHANGED,
-        SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW,
+        EnumWindows, FindWindowA, FindWindowExA, GetAncestor, GetWindowRect, IsWindowVisible,
+        SendMessageTimeoutA, SetParent, SetWindowPos, GA_PARENT, HWND_TOP, SMTO_NORMAL,
+        SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW,
     };
 
     // Undocumented Progman message that makes the shell create the WorkerW layer
@@ -245,6 +245,7 @@ mod imp {
 
         let hwnd = window_handle(win)?;
         let rect = screen_rect(hwnd)?;
+        let was_visible = unsafe { IsWindowVisible(hwnd) }.as_bool();
 
         unsafe {
             SetParent(hwnd, None).map_err(|e| WorkerWError::Win32(format!("SetParent: {e}")))?;
@@ -252,18 +253,14 @@ mod imp {
 
         move_to_screen_position(hwnd, None, &rect);
         // Re-parenting to the desktop leaves the frame and Z position stale
-        // until the window is told its style changed; without this the widget
-        // can stay invisible behind the shell after detaching.
+        // until the window is told its style changed; without this a visible
+        // widget can stay invisible behind the shell after detaching.
+        let mut flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED;
+        if was_visible {
+            flags |= SWP_SHOWWINDOW;
+        }
         unsafe {
-            let _ = SetWindowPos(
-                hwnd,
-                Some(HWND_TOP),
-                0,
-                0,
-                0,
-                0,
-                SWP_NOSIZE | SWP_FRAMECHANGED | SWP_SHOWWINDOW,
-            );
+            let _ = SetWindowPos(hwnd, Some(HWND_TOP), 0, 0, 0, 0, flags);
         }
         set_corner_preference(hwnd, DWMWCP_DEFAULT);
         unsafe {

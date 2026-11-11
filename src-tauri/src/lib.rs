@@ -13,7 +13,8 @@ mod window;
 
 pub use state::AppState;
 
-use tauri::{Emitter, Manager, WebviewWindowBuilder};
+use tauri::{AppHandle, Emitter, Manager, WebviewWindowBuilder};
+use tauri_plugin_notification::NotificationExt;
 
 pub fn run() {
     tauri::Builder::default()
@@ -41,6 +42,7 @@ pub fn run() {
             let mut config = config::load_or_init(app.handle())?;
             config.settings.launch_at_login =
                 autostart::effective_state(app.handle(), config.settings.launch_at_login);
+            autostart::quote_existing_entry(app.handle(), config.settings.launch_at_login);
             let settings = config.settings.clone();
             log::info!(
                 "starting v{} mode={:?} clickThrough={} poll={}s",
@@ -56,30 +58,58 @@ pub fn run() {
                 WebviewWindowBuilder::from_config(app.handle(), window_config)?.build()?;
             }
 
-            tray::init(app.handle())?;
-            shortcut::register(app.handle())?;
-            window::keep_settings_window_alive(app.handle())?;
-            window::apply_appearance(app.handle(), &settings)?;
-            if let Err(e) = window::apply_mode(app.handle(), settings.desktop_mode) {
+            let handle = app.handle();
+            let mut problems = Vec::new();
+            let tray_ready = match tray::init(handle) {
+                Ok(()) => true,
+                Err(e) => {
+                    log::error!("tray init failed: {e}");
+                    problems.push("Tray icon unavailable.".to_string());
+                    false
+                }
+            };
+            let unavailable = shortcut::register(handle);
+            if !unavailable.is_empty() {
+                problems.push(format!("Shortcuts unavailable: {}.", unavailable.join(", ")));
+                problems.push(if tray_ready {
+                    "Choose other shortcuts in Settings (tray icon menu).".to_string()
+                } else {
+                    "Choose other shortcuts in Settings.".to_string()
+                });
+            }
+            window::keep_windows_alive(handle);
+            if let Err(e) = window::apply_appearance(handle, &settings) {
+                log::error!("apply appearance failed: {e}");
+            }
+            if let Err(e) = window::apply_mode(handle, settings.desktop_mode) {
                 log::warn!(
                     "desktop mode {:?} unavailable, falling back to topmost: {e}",
                     settings.desktop_mode
                 );
-                window::apply_mode(app.handle(), window::DesktopMode::Topmost)?;
-                // In memory only, so the next launch retries the configured mode; the
-                // page styles itself from this value.
+                if let Err(e) = window::apply_mode(handle, window::DesktopMode::Topmost) {
+                    log::error!("fallback to topmost failed: {e}");
+                }
+                // In memory only: saves keep writing the configured mode, so the next
+                // launch retries it. The page styles itself from this value.
                 let effective = {
                     let state = app.state::<AppState>();
                     let mut config = state.config.write().expect("config lock");
                     config.settings.desktop_mode = window::DesktopMode::Topmost;
+                    *state.configured_desktop_mode.lock().expect("mode lock") =
+                        Some(settings.desktop_mode);
                     config.settings.clone()
                 };
-                tray::sync_toggles(app.handle());
+                tray::sync_toggles(handle);
                 if let Err(e) = app.emit(commands::SETTINGS_EVENT, &effective) {
                     log::warn!("emit {} failed: {e}", commands::SETTINGS_EVENT);
                 }
             }
-            window::keep_main_window_pinned(app.handle())?;
+            if let Err(e) = window::keep_main_window_pinned(handle) {
+                log::error!("pin setup failed: {e}");
+            }
+            if !problems.is_empty() {
+                notify_startup_problems(handle, &problems);
+            }
             poller::spawn(app.handle().clone());
             sysmon::spawn(app.handle().clone());
             Ok(())
@@ -97,4 +127,16 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
+}
+
+fn notify_startup_problems(app: &AppHandle, problems: &[String]) {
+    if let Err(e) = app
+        .notification()
+        .builder()
+        .title("AI Integrity Surface started with problems")
+        .body(problems.join("\n"))
+        .show()
+    {
+        log::warn!("startup notification failed: {e}");
+    }
 }

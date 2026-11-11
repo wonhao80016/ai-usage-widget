@@ -43,13 +43,13 @@ impl ProviderAdapter for ClaudeAdapter {
             .to_string();
         Ok(Credentials {
             access_token,
-            refresh_token: oauth
-                .get("refreshToken")
-                .and_then(Value::as_str)
-                .map(str::to_string),
             expires_at: oauth.get("expiresAt").and_then(Value::as_i64),
             account_id: None,
-            extra: oauth.clone(),
+            plan: oauth
+                .get("subscriptionType")
+                .and_then(Value::as_str)
+                .map(str::to_string),
+            email: None,
         })
     }
 
@@ -81,11 +81,7 @@ impl ProviderAdapter for ClaudeAdapter {
         config_dir: &Path,
         creds: &Credentials,
     ) -> Result<Identity, ProviderError> {
-        let plan = creds
-            .extra
-            .get("subscriptionType")
-            .and_then(Value::as_str)
-            .map(str::to_string);
+        let plan = creds.plan.clone();
         // The default install keeps `.claude.json` next to the `.claude`
         // directory (in $HOME), while CLAUDE_CONFIG_DIR installs keep it inside.
         let candidates = [

@@ -35,6 +35,9 @@
 - **附帶**：`.credentials.json` 的 `expiresAt` 是**毫秒**（token-monitor 的寫入實作
   `nowMs + lifetimeSec * 1000`，`research/oauth-refresh.md:123`）。`Credentials::is_expired`
   維持「大於 10^12 視為毫秒」的啟發式，對此格式判斷正確。
+- **憑證最小化（2026-11-11）**：`Credentials` 不再讀取 refresh token，也不再複製整個 OAuth／tokens 物件，
+  只保留 access token、到期時間、account id、方案（Claude `subscriptionType`）與 email（Codex `id_token`）；
+  `Debug` 為手寫並遮蔽 token 與 email，避免進日誌。
 - **重新開啟條件**：Anthropic 公開 rotation policy，或使用者接受「儀表板寫回憑證檔」的風險。
 
 ## O4 ✅ 已解決（2026-09-15）：Codex usage 端點的 headers 與回應格式
@@ -46,7 +49,12 @@
   另有 `additional_rate_limits[]`，每項 `limit_name`（模型名）＋同結構的 `rate_limit`。
   `plan_type`、`email`、`account_id` 在 top-level。
 - 解析器已改為讀 `rate_limit` 與 `additional_rate_limits[]`，視窗種類由 `limit_window_seconds`
-  判定（≤18000 為 5h，≥604800 為 7d）。模型限額以 `Other("5h GPT-5.3-Codex-Spark")` 顯示。
+  判定。模型限額以 `Other("5h GPT-5.3-Codex-Spark")` 顯示。
+- **視窗分類收緊（2026-11-11）**：只有與 18000 秒差距在 5% 內才算 5h、與 604800 秒差距在 5% 內才算 7d
+  （原本任何 ≤18000 都算 5h）。其他長度以 `30m`／`1h`／`1d` 形式標示、缺 `limit_window_seconds` 標 `?`，
+  且一律保留模型名稱（例如 `Other("1h Model-A")`），不同模型的同長度視窗不再共用燒錢速度樣本與通知狀態。
+  長度計算不會溢位：極端值（例如 `i64::MAX`）照樣分類，0 與負值標 `?`。
+  測試：`codex.rs` 的 `tests::classifies_windows_by_length`、`tests::classifies_extreme_window_lengths_without_overflow`。
 - 真實回應已固定為單元測試：`codex.rs` 的 `tests::parses_live_response_shape`。
 - top-level `email` 已接上（`AccountLimits.account_email`），`poller.rs` 在 JWT 解不出 email 時以它補上；
   卡片顯示 email，可用設定 `showAccountEmail` 關閉（2026-09-15 使用者要求）。
@@ -76,8 +84,29 @@
 - **顯示**：每個帳號卡片下方一行 `today N tok · cache hit P%`（`src/main.ts::renderLocal`）。
 - **Claude**：`stats-cache.json` 的 `modelUsage` 加總（input／output／cache read／cache creation）
   ＋ `dailyModelTokens[]` 當日項目所有數值葉節點加總（該陣列的內部結構未文件化，所以用遞迴加總）。
-- **Codex**：`rusqlite` 唯讀開 `state_<N>.sqlite`（取編號最大者），`SUM(tokens_used)` 全部與當日
-  （`updated_at_ms` ≥ 本地當日零時）。只有總數，沒有 cache 拆分，所以 Codex 不顯示 cache hit。
+- **Codex**：`rusqlite` 唯讀開 `state_<N>.sqlite`（取編號最大者），累計值為全部 thread 的 `SUM(tokens_used)`。
+  只有總數，沒有 cache 拆分，所以 Codex 不顯示 cache hit。
+- **Codex today（2026-11-11 改）**：原本加總「當日有更新的 thread」的整條 `tokens_used`，跨日 thread 的
+  昨日用量也被算進今天。現在對 `updated_at_ms` ≥ 本地當日零時的 thread，讀其 `rollout_path` 指向的
+  rollout jsonl，取 `event_msg`／`token_count` 事件的 `info.total_token_usage.total_tokens`（每 thread 累計值），
+  以「當日最後一筆 − 零時前最後一筆」計算當日用量；只讀當日有更新的 thread 的檔案，不全量掃描 `sessions\`。
+  - 快取：檔案大小與 mtime 不變時不讀檔；檔案變大且開頭 64 位元組與上次讀到位置前 64 位元組都沒變時，
+    從上次最後一個完整行的位移續讀；檔案變小、大小相同但 mtime 變了、或比對不符時整檔重讀。
+    結尾未換行的最後一行只計入當次結果、不推進位移。快取鎖只在查表與寫入時持有，讀檔時不持有。
+  - 路徑限制：`rollout_path` 來自 sqlite，不直接開啟。只接受與帳號 `configDir` 同一本機磁碟代號、
+    不含 `..` 的絕對路徑（`C:\…` 或 `\\?\C:\…`；實機資料兩種都有），UNC、`\\.\` 裝置路徑與其他磁碟代號在
+    任何檔案系統呼叫前就拒絕；通過後再正規化，須位於正規化後的 `configDir` 底下且為一般檔案。
+    被拒的 thread 退回整條 `tokens_used`。`configDir` 底下以 junction 指到別處的 rollout 也會被拒。
+  - 依據：2026-11-11 對本機最近 40 個 thread 唯讀比對，rollout 最後一筆累計值與 `tokens_used` 全部相同、
+    皆單調遞增、`timestamp` 皆為 RFC3339（UTC）。同一份資料以 11/03 零時為界，舊算法 20,253,386、新算法 6,193,332。
+  - 退路：`threads` 沒有 `rollout_path` 欄位時整體退回舊算法；個別 rollout 檔不存在（觀察到少數已遷移的
+    thread）或檔內沒有可解析的 token_count 事件時，該 thread 退回整條 `tokens_used`，此時當日值仍會偏高。
+  - 測試：`codex.rs` 的 `tests::rollout_counts_only_usage_since_day_start`、
+    `tests::today_uses_rollouts_and_falls_back_to_thread_totals`、`tests::grown_rollout_resumes_and_rewritten_rollout_rescans`、
+    `tests::rollout_paths_are_limited_to_the_account_directory`、
+    `tests::rejects_rollout_paths_off_the_account_drive_without_touching_them`。
+- **本地零時**：遇到 DST 使零時重複時取較早的時刻，零時不存在時取之後第一個有效時刻（以 15 分鐘為步進，
+  最多 3 小時），都失敗才以 UTC 零時計算；不再退回 0（原本會讓 today 變成全部累計）。
 - **失敗處理**：本地讀取失敗只記 debug log，不影響 API 額度顯示。
 - **未驗證**：`dailyModelTokens[]` 實際內容是否只含 token 數（若含其他計數會被一起加進去）；
   Codex `threads` 表是否每個 thread 都更新 `updated_at_ms`。看到數字不合理時回頭查這兩點。
@@ -91,8 +120,13 @@
   (1) widget 沉到桌面圖示之下，Win+D 不會讓它消失；(2) 四角變直角；
   (3) 切回 Topmost 後回到最上層且可拖曳。第 3 點失敗代表還原路徑有問題。
 - **審查後補強（2026-09-15）**：attach／detach 前後以 `GetWindowRect`＋`SetWindowPos` 保持螢幕座標
-  （多螢幕時 WorkerW 的原點可能為負）；24H2 分支會跳過含 `SHELLDLL_DefView` 的 WorkerW；
-  attach 成功但取消置頂失敗時會回滾 detach。
+  （多螢幕時 WorkerW 的原點可能為負）；24H2 分支會跳過含 `SHELLDLL_DefView` 的 WorkerW。
+- **模式切換失敗的還原（2026-11-11 改）**：`apply_mode` 可能在 attach／detach 已生效後才失敗
+  （例如 attach 後 `set_always_on_top` 或 `pin_top_right` 失敗、detach 後 `show`／`set_focus` 失敗）。
+  `apply_mode` 本身不再自行 detach；設定存檔時由 `commands.rs::run_with_rollback` 對失敗的 Mode 步驟
+  重套舊模式（再撤銷先前完成的步驟），啟動時則改套 Topmost。重套是安全的：未 attach 時 detach 直接返回，
+  已 attach 時再 attach 只是重新 `SetParent` 到同一個 WorkerW。舊模式為 Topmost 時重套會 `show` widget。
+  測試：`commands.rs` 的 `tests::failed_mode_is_rolled_back_with_completed_steps`。
 - **已知缺口（實機驗證後再決定）**：
   (a) explorer.exe 重啟時 WorkerW 被銷毀，過繼進去的 widget 可能一併消失，需重開 app；
   範本的 `TaskbarCreated` 監聽與自動重新 attach 沒有抄。
@@ -130,10 +164,26 @@
 
 - 使用者裁決：做設定頁。入口：widget 齒輪按鈕、系統匣「Settings...」。
 - 實作：獨立視窗 `settings`（`settings.html` ＋ `src/settings.ts`），關閉時隱藏不銷毀；
+  主 widget 關閉也改為隱藏（2026-11-11），從系統匣或快捷鍵叫回。
   後端 `commands.rs::update_settings` 驗證（`Settings::validate`）、套用（快捷鍵重註冊、
   桌面模式、尺寸、點擊穿透）、原子寫回 `accounts.json`、廣播 `settings-updated` 事件。
-- 預設值仍是 `Settings::default()` 的那組（60 秒輪詢、300 秒陳舊、75／90／100 門檻、
-  Ctrl+Alt+U），但已不需要改程式碼。
+- 驗證範圍（2026-11-11）：`pollIntervalSec` 10..=86400、`staleAfterSec` 不小於輪詢間隔且 ≤ 604800；
+  兩組快捷鍵先解析再比對（`alt+ctrl+u` 與 `ctrl+alt+u` 視為重複），無法解析即拒絕。
+  載入時只把不合格的欄位換成預設值（每欄記一筆 warning），其他欄位保留（`Settings::repair_invalid_fields`）；
+  `staleAfterSec` 換成預設值後若仍小於輪詢間隔，取輪詢間隔；兩組快捷鍵相同時先換設定頁快捷鍵，仍相同再換顯示快捷鍵。
+  測試：`config.rs` 的 `tests::repair_*`、`repaired_settings_always_validate`。
+- 套用失敗的回滾：`commands.rs::run_with_rollback` 依新到舊撤銷已完成的步驟；會半途生效的步驟
+  （外觀、桌面模式）失敗時連同自己一起撤銷。自啟與快捷鍵步驟失敗時由各自的函式還原，不另行撤銷。
+- 快捷鍵重試：存檔時若有應註冊的快捷鍵目前未註冊（例如啟動時被占用），即使字串沒變也會再註冊一次；
+  這種重試失敗只記 warning，不讓存檔失敗。新改的快捷鍵註冊失敗仍會讓整次存檔失敗並回滾。
+  測試：`shortcut.rs` 的 `tests::sync_retries_unchanged_shortcut_that_failed_earlier`、
+  `sync_tolerates_unchanged_shortcut_that_is_still_taken`。
+- 設定頁的未存修改：逐欄追蹤使用者改過的欄位。存檔時以當下 `get_settings` 的最新值為基底，只覆寫改過的欄位，
+  其他來源（系統匣切換模式／點擊穿透）的變更不會被蓋回；收到 `settings-updated` 時只更新沒改過的欄位。
+  隱藏中的設定視窗被重新顯示時（齒輪按鈕、系統匣、快捷鍵，以及標題列 X 關閉後再開），後端送
+  `settings-opened` 事件，頁面丟棄未存修改並重新載入；視窗已顯示時再按快捷鍵不送，避免吃掉正在編輯的內容。
+- 預設值仍是 `Settings::default()` 的那組（300 秒輪詢、900 秒陳舊、75／90／100 門檻、
+  Ctrl+Alt+U／Ctrl+Alt+S），但已不需要改程式碼。
 - 帳號清單仍要手改 `accounts.json`（設定頁顯示路徑）；改帳號後需重啟。
 
 ## O14 ✅ 已解決（2026-09-15）：多帳戶「並排」的版面方向
@@ -162,6 +212,42 @@
 - **已調**：預設與使用者設定檔的輪詢間隔改為 300 秒（每小時 12 次）、陳舊門檻 900 秒。
   `check_status` 現在會把非 2xx 的 retry-after／cf-ray／cf-mitigated／request-id／body 前 300 字寫進日誌。
 - **未做**：官方文件沒有公布此端點的配額；若 300 秒仍觸發，再拉長或加啟動延遲。
+- **補強（2026-11-11）**：
+  (a) `Retry-After` 上限 3600 秒（`MAX_RETRY_AFTER_SECS`），不再能無限延長退避；退避計算改用飽和運算。
+  (b) 退避等待期間每輪仍依 `lastSuccessAt` 重算狀態，超過 `staleAfterSec` 會轉為 `stale`。
+  (c) 手動刷新（系統匣、widget 按鈕）與改輪詢間隔觸發的刷新會合併：距上次實際輪詢不到 30 秒時，
+  延到滿 30 秒（輪詢間隔更短時以間隔為準）才打 API。延後等待中或輪詢進行中再按的刷新，由該次輪詢一併回應：
+  每次輪詢結束後會丟棄 `Notify` 留下的 permit，不會在下一輪立刻再觸發一次，所以連點只打一次 API。
+  輪詢結束後才按的刷新照常排入下一次（仍受 30 秒限制）。
+  測試：`poller.rs` 的 `tests::backoff_*`、`failure_status_turns_stale_after_threshold`、`manual_refresh_is_throttled`、
+  `refresh_requests_during_a_poll_do_not_trigger_another`。
+
+## O16 ✅ 已實作、待實機驗證（2026-11-11）：門檻通知去重與視窗重置判定
+
+- **重置判定**：同一視窗的 `resets_at` 比前一個樣本晚超過 120 秒，視為進入新週期，清空燒錢速度樣本與
+  已通知門檻；用量下降仍只清空燒錢速度樣本。`resets_at` 隨每次查詢滑動的視窗（例如尚未開始計時、
+  `reset_after_seconds` 固定的模型限額）在輪詢間隔大於 120 秒時會每輪被判為重置，燒錢速度不會顯示，
+  但這類視窗用量通常為 0，不影響通知。
+- **持久化**：已通知門檻以（帳號 id、視窗標籤、`resets_at`）存到 app data 目錄的 `notified.json`
+  （`%APPDATA%\dev.wonha.ai-integrity-surface\`），暫存檔＋fsync＋rename 原子寫入；載入時丟棄 `resets_at`
+  已過的項目，讀寫或格式錯誤只記 log，不影響輪詢。重啟後同一週期內已通知過的門檻不再重發。
+- **其他**：`show()` 回 `Err` 時不記為已通知、下輪重試；但桌面版 `tauri-plugin-notification` 2.4.0 的 `show()`
+  在背景 task 送出 toast 並丟棄結果，除了取不到執行檔路徑之外一律回 `Ok`（`desktop.rs` 約 :216-220），
+  因此 Windows 實際顯示失敗偵測不到，仍會記為已通知、不會重試。內文改用 `5h`／`7d`／模型標籤，不再出現 `Other("7d Fable")`。
+- 測試：`poller.rs` 的 `tests::reset_detected_only_when_reset_time_moves_later`、`burn_rate_restarts_on_new_period`、
+  `notifies_only_new_higher_thresholds_within_a_period`、`notified_store_*`。
+- **待實機確認**：重啟後不重發；跨週期後會重新通知。
+
+## O17 ✅ 已實作、待實機驗證（2026-11-11）：啟動容錯與 webview 安全
+
+- **啟動容錯**：系統匣、快捷鍵、關閉轉隱藏、外觀、桌面模式等設定失敗不再中止啟動，改記 error log；
+  快捷鍵註冊失敗（例如被其他程式占用）或系統匣失敗時發一則通知，提示到設定頁改用其他快捷鍵；
+  占用解除後在設定頁按一次 Save 即會重新註冊（見 O12）。關閉轉隱藏對兩個視窗各自設定，其中一個找不到
+  只記 error，不影響另一個。
+- **webview 安全**：`tauri.conf.json` 的 CSP 由 `null` 改為嚴格政策（`default-src 'self'`、只允許 IPC 連線、
+  禁止 object／frame／form）；`capabilities/default.json` 只保留 `core:default`，前端不再能直接呼叫
+  視窗、通知、快捷鍵 plugin；API 回傳的字串插入 HTML 前一律跳脫。
+- **待實機確認**：widget 與設定頁在嚴格 CSP 下正常顯示與操作；占用快捷鍵時確實收到通知。
 
 ## O13 🟢 Claude 沒有帳號切換功能的原因
 
@@ -177,6 +263,6 @@
 | 帳號抽象 | `AccountConfig { id, provider, label, configDir, color }` | `config.rs` |
 | Adapter 介面 | `ProviderAdapter` trait 五個方法，`adapter_for()` 靜態分派 | `provider/mod.rs` |
 | 正規化額度物件 | `AccountLimits { plan, windows[{kind, usedPercent, resetsAt}], fetchedAt }` | `provider/mod.rs` |
-| 陳舊度 | 失敗但最近成功過 → `error`（保留舊數字＋錯誤字串）；超過 `staleAfterSec` → `stale` | `poller.rs::poll_account` |
-| 燒錢速度 | 同一視窗最近 12 個樣本的線性斜率；用量下降視為重置，清空樣本 | `poller.rs::apply_burn_rate` |
+| 陳舊度 | 失敗但最近成功過 → `error`（保留舊數字＋錯誤字串）；超過 `staleAfterSec` → `stale`；429 退避期間同樣重算 | `poller.rs::status_after_failure` |
+| 燒錢速度 | 同一視窗最近 12 個樣本的線性斜率；用量下降或 `resets_at` 往後推超過 120 秒時清空樣本 | `poller.rs::annotate_burn_rate` |
 | 前後端型別同步 | 手動維護 `src/types.ts` 對應 Rust struct | 兩邊檔頭都有註記 |

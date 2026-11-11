@@ -1,19 +1,65 @@
 use std::path::{Path, PathBuf};
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
+use serde_json::{Map, Value};
 use tauri::{AppHandle, Manager};
 
 use crate::provider::ProviderKind;
+use crate::shortcut;
 use crate::window::DesktopMode;
 
 pub const CONFIG_FILE_NAME: &str = "accounts.json";
 
+// Settings are parsed field by field so one bad value cannot stop startup.
+// Accounts stay strict: a fallback list would overwrite them on the next save.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AppConfig {
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_settings_leniently")]
     pub settings: Settings,
     pub accounts: Vec<AccountConfig>,
+}
+
+fn deserialize_settings_leniently<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Settings, D::Error> {
+    let (settings, problems) = lenient_settings(Value::deserialize(deserializer)?);
+    for problem in problems {
+        log::warn!("settings {problem}; using the default for that field");
+    }
+    Ok(settings)
+}
+
+// Each field is tried against defaults for all others, so a field is kept only
+// if it deserializes on its own. Keys that are not settings fields are ignored.
+fn lenient_settings(value: Value) -> (Settings, Vec<String>) {
+    let Value::Object(given) = &value else {
+        return (Settings::default(), vec![format!("are not an object ({value})")]);
+    };
+    let mut merged = match serde_json::to_value(Settings::default()) {
+        Ok(Value::Object(defaults)) => defaults,
+        _ => Map::new(),
+    };
+    let mut problems = Vec::new();
+    let names: Vec<String> = merged.keys().cloned().collect();
+    for name in names {
+        let Some(candidate) = given.get(&name) else {
+            problems.push(format!("field {name} is missing"));
+            continue;
+        };
+        let default = merged.insert(name.clone(), candidate.clone());
+        if let Err(e) = serde_json::from_value::<Settings>(Value::Object(merged.clone())) {
+            problems.push(format!("field {name} is invalid ({e})"));
+            if let Some(default) = default {
+                merged.insert(name, default);
+            }
+        }
+    }
+    let settings = serde_json::from_value(Value::Object(merged)).unwrap_or_else(|e| {
+        problems.push(format!("could not be combined ({e})"));
+        Settings::default()
+    });
+    (settings, problems)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -61,31 +107,110 @@ impl Default for Settings {
     }
 }
 
+const MIN_POLL_INTERVAL_SEC: u64 = 10;
+const MAX_POLL_INTERVAL_SEC: u64 = 24 * 60 * 60;
+const MAX_STALE_AFTER_SEC: u64 = 7 * 24 * 60 * 60;
+
 impl Settings {
     pub fn validate(&self) -> Result<(), String> {
-        if self.poll_interval_sec < 10 {
-            return Err("pollIntervalSec must be at least 10".into());
-        }
-        if self.stale_after_sec < self.poll_interval_sec {
-            return Err("staleAfterSec must be at least pollIntervalSec".into());
-        }
-        if self.warn_thresholds.iter().any(|t| *t == 0 || *t > 100) {
-            return Err("warnThresholds must be within 1..=100".into());
-        }
-        if self.toggle_shortcut.trim().is_empty() {
-            return Err("toggleShortcut must not be empty".into());
-        }
-        if self.settings_shortcut.trim().is_empty() {
-            return Err("settingsShortcut must not be empty".into());
-        }
-        if self.toggle_shortcut.trim().eq_ignore_ascii_case(self.settings_shortcut.trim()) {
-            return Err("toggleShortcut and settingsShortcut must differ".into());
-        }
-        if !(120..=2000).contains(&self.widget_width) {
-            return Err("widgetWidth must be within 120..=2000".into());
-        }
+        check_poll_interval(self.poll_interval_sec)?;
+        check_stale_after(self.stale_after_sec, self.poll_interval_sec)?;
+        check_warn_thresholds(&self.warn_thresholds)?;
+        check_shortcut("toggleShortcut", &self.toggle_shortcut)?;
+        check_shortcut("settingsShortcut", &self.settings_shortcut)?;
+        check_shortcuts_differ(&self.toggle_shortcut, &self.settings_shortcut)?;
+        check_widget_width(self.widget_width)?;
         Ok(())
     }
+
+    /// Replaces each invalid field with its default, keeping the valid ones, and
+    /// returns why each replaced field was rejected. The result always validates.
+    pub fn repair_invalid_fields(&mut self) -> Vec<String> {
+        let defaults = Settings::default();
+        let mut problems = Vec::new();
+        if let Err(e) = check_poll_interval(self.poll_interval_sec) {
+            problems.push(e);
+            self.poll_interval_sec = defaults.poll_interval_sec;
+        }
+        if let Err(e) = check_stale_after(self.stale_after_sec, self.poll_interval_sec) {
+            problems.push(e);
+            self.stale_after_sec = defaults.stale_after_sec.max(self.poll_interval_sec);
+        }
+        if let Err(e) = check_warn_thresholds(&self.warn_thresholds) {
+            problems.push(e);
+            self.warn_thresholds = defaults.warn_thresholds;
+        }
+        if let Err(e) = check_shortcut("toggleShortcut", &self.toggle_shortcut) {
+            problems.push(e);
+            self.toggle_shortcut = defaults.toggle_shortcut.clone();
+        }
+        if let Err(e) = check_shortcut("settingsShortcut", &self.settings_shortcut) {
+            problems.push(e);
+            self.settings_shortcut = defaults.settings_shortcut.clone();
+        }
+        if let Err(e) = check_shortcuts_differ(&self.toggle_shortcut, &self.settings_shortcut) {
+            problems.push(e);
+            self.settings_shortcut = defaults.settings_shortcut;
+            if check_shortcuts_differ(&self.toggle_shortcut, &self.settings_shortcut).is_err() {
+                self.toggle_shortcut = defaults.toggle_shortcut;
+            }
+        }
+        if let Err(e) = check_widget_width(self.widget_width) {
+            problems.push(e);
+            self.widget_width = defaults.widget_width;
+        }
+        problems
+    }
+}
+
+fn check_poll_interval(secs: u64) -> Result<(), String> {
+    if !(MIN_POLL_INTERVAL_SEC..=MAX_POLL_INTERVAL_SEC).contains(&secs) {
+        return Err(format!(
+            "pollIntervalSec must be within {MIN_POLL_INTERVAL_SEC}..={MAX_POLL_INTERVAL_SEC}"
+        ));
+    }
+    Ok(())
+}
+
+fn check_stale_after(secs: u64, poll_interval_sec: u64) -> Result<(), String> {
+    if secs < poll_interval_sec {
+        return Err("staleAfterSec must be at least pollIntervalSec".into());
+    }
+    if secs > MAX_STALE_AFTER_SEC {
+        return Err(format!("staleAfterSec must be at most {MAX_STALE_AFTER_SEC}"));
+    }
+    Ok(())
+}
+
+fn check_warn_thresholds(thresholds: &[u8]) -> Result<(), String> {
+    if thresholds.iter().any(|t| *t == 0 || *t > 100) {
+        return Err("warnThresholds must be within 1..=100".into());
+    }
+    Ok(())
+}
+
+fn check_shortcut(name: &str, spec: &str) -> Result<(), String> {
+    if spec.trim().is_empty() {
+        return Err(format!("{name} must not be empty"));
+    }
+    shortcut::parse(spec).map(|_| ()).map_err(|e| format!("{name}: {e}"))
+}
+
+// Unparsable shortcuts are reported by `check_shortcut`, not here.
+fn check_shortcuts_differ(toggle: &str, open: &str) -> Result<(), String> {
+    match (shortcut::parse(toggle), shortcut::parse(open)) {
+        (Ok(toggle), Ok(open)) if toggle == open => {
+            Err("toggleShortcut and settingsShortcut must differ".into())
+        }
+        _ => Ok(()),
+    }
+}
+
+fn check_widget_width(width: u32) -> Result<(), String> {
+    if !(120..=2000).contains(&width) {
+        return Err("widgetWidth must be within 120..=2000".into());
+    }
+    Ok(())
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -141,9 +266,8 @@ pub fn load_or_init(app: &AppHandle) -> Result<AppConfig, ConfigError> {
             source,
         })?;
     validate(&config)?;
-    if let Err(reason) = config.settings.validate() {
-        log::warn!("settings in {} rejected ({reason}); using defaults", path.display());
-        config.settings = Settings::default();
+    for problem in config.settings.repair_invalid_fields() {
+        log::warn!("settings in {}: {problem}; using the default for that field", path.display());
     }
     Ok(config)
 }
@@ -207,4 +331,210 @@ fn default_config(app: &AppHandle) -> Result<AppConfig, ConfigError> {
             },
         ],
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn with(change: impl FnOnce(&mut Settings)) -> Result<(), String> {
+        let mut settings = Settings::default();
+        change(&mut settings);
+        settings.validate()
+    }
+
+    #[test]
+    fn defaults_are_valid() {
+        assert_eq!(Settings::default().validate(), Ok(()));
+    }
+
+    #[test]
+    fn rejects_semantically_equal_shortcuts() {
+        let err = with(|s| {
+            s.toggle_shortcut = "alt+ctrl+u".into();
+            s.settings_shortcut = "Ctrl+Alt+U".into();
+        });
+        assert_eq!(err, Err("toggleShortcut and settingsShortcut must differ".into()));
+    }
+
+    #[test]
+    fn rejects_unparsable_shortcuts() {
+        let err = with(|s| s.toggle_shortcut = "ctrl+alt+nope".into()).unwrap_err();
+        assert!(err.starts_with("toggleShortcut: invalid shortcut"), "{err}");
+        let err = with(|s| s.settings_shortcut = "ctrl++".into()).unwrap_err();
+        assert!(err.starts_with("settingsShortcut: invalid shortcut"), "{err}");
+    }
+
+    #[test]
+    fn rejects_empty_shortcuts() {
+        assert_eq!(
+            with(|s| s.toggle_shortcut = " ".into()),
+            Err("toggleShortcut must not be empty".into())
+        );
+    }
+
+    #[test]
+    fn bounds_poll_interval() {
+        assert!(with(|s| s.poll_interval_sec = 9).is_err());
+        assert_eq!(
+            with(|s| {
+                s.poll_interval_sec = MAX_POLL_INTERVAL_SEC;
+                s.stale_after_sec = MAX_POLL_INTERVAL_SEC;
+            }),
+            Ok(())
+        );
+        assert_eq!(
+            with(|s| {
+                s.poll_interval_sec = MAX_POLL_INTERVAL_SEC + 1;
+                s.stale_after_sec = MAX_STALE_AFTER_SEC;
+            }),
+            Err("pollIntervalSec must be within 10..=86400".into())
+        );
+        assert!(with(|s| s.poll_interval_sec = u64::MAX).is_err());
+    }
+
+    fn parse_config(settings: &str) -> AppConfig {
+        let text = format!(
+            r#"{{"settings": {settings}, "accounts": [
+                {{"id": "a", "provider": "codex", "label": "A", "configDir": "C:\\a"}}
+            ]}}"#
+        );
+        serde_json::from_str(&text).unwrap()
+    }
+
+    #[test]
+    fn mistyped_settings_fields_fall_back_individually() {
+        let config = parse_config(
+            r#"{"layout": "diagonal", "pollIntervalSec": "abc", "desktopMode": 123,
+                "staleAfterSec": 1200, "widgetWidth": 500, "clickThrough": true}"#,
+        );
+        let defaults = Settings::default();
+        assert_eq!(config.settings.layout, defaults.layout);
+        assert_eq!(config.settings.poll_interval_sec, defaults.poll_interval_sec);
+        assert_eq!(config.settings.desktop_mode, defaults.desktop_mode);
+        assert_eq!(config.settings.stale_after_sec, 1200);
+        assert_eq!(config.settings.widget_width, 500);
+        assert!(config.settings.click_through);
+        assert_eq!(config.accounts.len(), 1);
+        assert_eq!(config.accounts[0].id, "a");
+    }
+
+    #[test]
+    fn non_object_settings_use_defaults_and_keep_accounts() {
+        for settings in [r#""nope""#, "null", "[1, 2]", "42"] {
+            let config = parse_config(settings);
+            assert_eq!(config.settings, Settings::default(), "{settings}");
+            assert_eq!(config.accounts.len(), 1, "{settings}");
+        }
+    }
+
+    #[test]
+    fn lenient_settings_report_problems_and_ignore_unknown_keys() {
+        let (settings, problems) = lenient_settings(serde_json::json!({
+            "layout": "diagonal",
+            "widgetHeight": 500,
+            "widgetWidth": 640,
+        }));
+        assert_eq!(settings.widget_width, 640);
+        assert!(problems.iter().any(|p| p.starts_with("field layout is invalid")), "{problems:?}");
+        assert!(problems.iter().any(|p| p == "field pollIntervalSec is missing"), "{problems:?}");
+        assert!(!problems.iter().any(|p| p.contains("widgetHeight")), "{problems:?}");
+        assert!(!problems.iter().any(|p| p.contains("widgetWidth")), "{problems:?}");
+
+        let complete = serde_json::to_value(Settings::default()).unwrap();
+        assert_eq!(lenient_settings(complete), (Settings::default(), Vec::new()));
+    }
+
+    #[test]
+    fn missing_settings_use_defaults_and_saved_format_is_unchanged() {
+        let config: AppConfig = serde_json::from_str(r#"{"accounts": []}"#).unwrap();
+        assert_eq!(config.settings, Settings::default());
+        let saved = serde_json::to_value(&config).unwrap();
+        assert_eq!(saved["settings"], serde_json::to_value(Settings::default()).unwrap());
+        let reloaded: AppConfig = serde_json::from_value(saved).unwrap();
+        assert_eq!(reloaded.settings, config.settings);
+    }
+
+    #[test]
+    fn invalid_accounts_still_fail() {
+        assert!(serde_json::from_str::<AppConfig>(r#"{"settings": {}, "accounts": "x"}"#).is_err());
+        assert!(serde_json::from_str::<AppConfig>(r#"{"settings": {}}"#).is_err());
+        let duplicate: AppConfig = serde_json::from_str(
+            r#"{"accounts": [
+                {"id": "a", "provider": "codex", "label": "A", "configDir": "C:\\a"},
+                {"id": "a", "provider": "claude", "label": "B", "configDir": "C:\\b"}
+            ]}"#,
+        )
+        .unwrap();
+        assert!(matches!(validate(&duplicate), Err(ConfigError::DuplicateId(id)) if id == "a"));
+    }
+
+    #[test]
+    fn repair_replaces_only_invalid_fields() {
+        let mut settings = Settings {
+            poll_interval_sec: 3_600,
+            stale_after_sec: MAX_STALE_AFTER_SEC + 1,
+            warn_thresholds: vec![50, 0],
+            settings_shortcut: "ctrl+alt+nope".into(),
+            widget_width: 500,
+            layout: Layout::Horizontal,
+            click_through: true,
+            ..Settings::default()
+        };
+        let problems = settings.repair_invalid_fields();
+        assert_eq!(problems.len(), 3, "{problems:?}");
+        assert_eq!(settings.poll_interval_sec, 3_600);
+        assert_eq!(settings.stale_after_sec, 3_600);
+        assert_eq!(settings.warn_thresholds, Settings::default().warn_thresholds);
+        assert_eq!(settings.settings_shortcut, Settings::default().settings_shortcut);
+        assert_eq!(settings.widget_width, 500);
+        assert_eq!(settings.layout, Layout::Horizontal);
+        assert!(settings.click_through);
+        assert_eq!(settings.validate(), Ok(()));
+    }
+
+    #[test]
+    fn repair_keeps_valid_settings_untouched() {
+        let mut settings = Settings {
+            poll_interval_sec: 600,
+            widget_width: 800,
+            ..Settings::default()
+        };
+        let before = settings.clone();
+        assert!(settings.repair_invalid_fields().is_empty());
+        assert_eq!(settings, before);
+    }
+
+    #[test]
+    fn repaired_settings_always_validate() {
+        let broken = [
+            Settings { poll_interval_sec: 0, stale_after_sec: 0, ..Settings::default() },
+            Settings { poll_interval_sec: u64::MAX, ..Settings::default() },
+            Settings { widget_width: 0, toggle_shortcut: String::new(), ..Settings::default() },
+            Settings {
+                toggle_shortcut: "ctrl+alt+s".into(),
+                settings_shortcut: "alt+ctrl+s".into(),
+                ..Settings::default()
+            },
+            Settings {
+                toggle_shortcut: "ctrl+alt+j".into(),
+                settings_shortcut: "ctrl+alt+j".into(),
+                ..Settings::default()
+            },
+        ];
+        for mut settings in broken {
+            assert!(!settings.repair_invalid_fields().is_empty());
+            assert_eq!(settings.validate(), Ok(()), "{settings:?}");
+        }
+    }
+
+    #[test]
+    fn bounds_stale_after() {
+        assert_eq!(with(|s| s.stale_after_sec = MAX_STALE_AFTER_SEC), Ok(()));
+        assert_eq!(
+            with(|s| s.stale_after_sec = MAX_STALE_AFTER_SEC + 1),
+            Err("staleAfterSec must be at most 604800".into())
+        );
+        assert!(with(|s| s.stale_after_sec = 299).is_err());
+    }
 }

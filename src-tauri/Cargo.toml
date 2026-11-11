@@ -30,6 +30,9 @@ rusqlite = { version = "0.32", features = ["bundled"] }
 tauri-plugin-autostart = "2.5.1"
 tauri-plugin-single-instance = "2.4.4"
 
+[target.'cfg(windows)'.dependencies]
+winreg = "0.10"
+
 [profile.release]
 codegen-units = 1
 lto = true

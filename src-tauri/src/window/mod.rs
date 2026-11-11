@@ -2,7 +2,7 @@ mod anchor;
 pub mod workerw;
 
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, LogicalSize, Manager, WebviewWindow};
+use tauri::{AppHandle, Emitter, LogicalSize, Manager, WebviewWindow};
 
 use crate::config::Settings;
 
@@ -36,8 +36,8 @@ fn settings_window(app: &AppHandle) -> Result<WebviewWindow, WindowError> {
         .ok_or(WindowError::NotFound(SETTINGS_WINDOW))
 }
 
-// Either the whole transition succeeds or the window is left in Topmost; a
-// half-applied Wallpaper state would be invisible to later mode comparisons.
+// May fail after the window has already been attached or detached; callers
+// recover by applying a known mode again, which is safe to repeat.
 pub fn apply_mode(app: &AppHandle, mode: DesktopMode) -> Result<(), WindowError> {
     let win = main_window(app)?;
     log::info!("applying desktop mode {mode:?}");
@@ -51,12 +51,7 @@ pub fn apply_mode(app: &AppHandle, mode: DesktopMode) -> Result<(), WindowError>
         DesktopMode::Wallpaper => {
             workerw::attach(&win)?;
             sync_wallpaper_corners(&win);
-            if let Err(e) = win.set_always_on_top(false) {
-                if let Err(detach_err) = workerw::detach(&win) {
-                    log::error!("rollback detach failed: {detach_err}");
-                }
-                return Err(e.into());
-            }
+            win.set_always_on_top(false)?;
         }
     }
     anchor::pin_top_right(&win)?;
@@ -106,8 +101,17 @@ pub fn toggle_visible(app: &AppHandle) {
     }
 }
 
+pub const SETTINGS_OPENED_EVENT: &str = "settings-opened";
+
+// The page drops unsaved edits on this event, so it is sent only when a hidden
+// window is reopened, never while the user may be editing.
 pub fn show_settings(app: &AppHandle) -> Result<(), WindowError> {
     let win = settings_window(app)?;
+    if !win.is_visible().unwrap_or(false) {
+        if let Err(e) = app.emit_to(SETTINGS_WINDOW, SETTINGS_OPENED_EVENT, ()) {
+            log::warn!("emit {SETTINGS_OPENED_EVENT} failed: {e}");
+        }
+    }
     win.show()?;
     win.set_focus()?;
     Ok(())
@@ -164,18 +168,25 @@ pub fn keep_main_window_pinned(app: &AppHandle) -> Result<(), WindowError> {
     Ok(())
 }
 
-// The settings window is declared once in tauri.conf.json; closing it would
-// destroy it, so close requests are turned into hide.
-pub fn keep_settings_window_alive(app: &AppHandle) -> Result<(), WindowError> {
-    let win = settings_window(app)?;
+// Windows are declared once in tauri.conf.json and never recreated; closing one
+// (for example with Alt+F4) would destroy it, so close requests become hide.
+pub fn keep_windows_alive(app: &AppHandle) {
+    for label in [MAIN_WINDOW, SETTINGS_WINDOW] {
+        match app.get_webview_window(label) {
+            Some(win) => hide_on_close(&win),
+            None => log::error!("close-to-hide setup failed: window {label:?} not found"),
+        }
+    }
+}
+
+fn hide_on_close(win: &WebviewWindow) {
     let target = win.clone();
     win.on_window_event(move |event| {
         if let tauri::WindowEvent::CloseRequested { api, .. } = event {
             api.prevent_close();
             if let Err(e) = target.hide() {
-                log::warn!("hide settings failed: {e}");
+                log::warn!("hide {} on close failed: {e}", target.label());
             }
         }
     });
-    Ok(())
 }
