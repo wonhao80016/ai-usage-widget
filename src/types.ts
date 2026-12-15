@@ -8,6 +8,8 @@ export type DesktopMode = "topmost" | "wallpaper";
 
 export type Layout = "vertical" | "horizontal";
 
+export type AccountView = "meter" | "plot" | "gauge";
+
 export type WindowKind = "five_hour" | "weekly" | { other: string };
 
 export interface LimitWindow {
@@ -66,6 +68,7 @@ export interface Settings {
   settingsShortcut: string;
   debugRaw: boolean;
   layout: Layout;
+  accountView: AccountView;
   widgetWidth: number;
   clickThrough: boolean;
   showAccountEmail: boolean;

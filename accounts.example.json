@@ -8,6 +8,7 @@
     "settingsShortcut": "ctrl+alt+s",
     "debugRaw": false,
     "layout": "vertical",
+    "accountView": "meter",
     "widgetWidth": 340,
     "clickThrough": false,
     "showAccountEmail": true,

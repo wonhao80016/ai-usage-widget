@@ -69,6 +69,14 @@ pub enum Layout {
     Horizontal,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AccountView {
+    Meter,
+    Plot,
+    Gauge,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
@@ -80,6 +88,7 @@ pub struct Settings {
     pub settings_shortcut: String,
     pub debug_raw: bool,
     pub layout: Layout,
+    pub account_view: AccountView,
     pub widget_width: u32,
     pub click_through: bool,
     pub show_account_email: bool,
@@ -98,6 +107,7 @@ impl Default for Settings {
             settings_shortcut: "ctrl+alt+s".to_string(),
             debug_raw: false,
             layout: Layout::Vertical,
+            account_view: AccountView::Meter,
             widget_width: 340,
             click_through: false,
             show_account_email: true,
@@ -446,6 +456,38 @@ mod tests {
     }
 
     #[test]
+    fn account_view_defaults_when_missing_and_falls_back_when_invalid() {
+        let missing = parse_config(r#"{"layout": "horizontal", "widgetWidth": 500}"#);
+        assert_eq!(missing.settings.account_view, AccountView::Meter);
+        assert_eq!(missing.settings.layout, Layout::Horizontal);
+        assert_eq!(missing.settings.widget_width, 500);
+
+        let (settings, problems) = lenient_settings(serde_json::json!({
+            "accountView": "spiral",
+            "layout": "horizontal",
+        }));
+        assert_eq!(settings.account_view, Settings::default().account_view);
+        assert_eq!(settings.layout, Layout::Horizontal);
+        assert!(
+            problems.iter().any(|p| p.starts_with("field accountView is invalid")),
+            "{problems:?}"
+        );
+    }
+
+    #[test]
+    fn account_view_round_trips_as_lowercase() {
+        for (text, view) in [
+            ("meter", AccountView::Meter),
+            ("plot", AccountView::Plot),
+            ("gauge", AccountView::Gauge),
+        ] {
+            let config = parse_config(&format!(r#"{{"accountView": "{text}"}}"#));
+            assert_eq!(config.settings.account_view, view);
+            assert_eq!(serde_json::to_value(&config.settings).unwrap()["accountView"], text);
+        }
+    }
+
+    #[test]
     fn missing_settings_use_defaults_and_saved_format_is_unchanged() {
         let config: AppConfig = serde_json::from_str(r#"{"accounts": []}"#).unwrap();
         assert_eq!(config.settings, Settings::default());
@@ -478,6 +520,7 @@ mod tests {
             settings_shortcut: "ctrl+alt+nope".into(),
             widget_width: 500,
             layout: Layout::Horizontal,
+            account_view: AccountView::Gauge,
             click_through: true,
             ..Settings::default()
         };
@@ -489,6 +532,7 @@ mod tests {
         assert_eq!(settings.settings_shortcut, Settings::default().settings_shortcut);
         assert_eq!(settings.widget_width, 500);
         assert_eq!(settings.layout, Layout::Horizontal);
+        assert_eq!(settings.account_view, AccountView::Gauge);
         assert!(settings.click_through);
         assert_eq!(settings.validate(), Ok(()));
     }

@@ -8,78 +8,148 @@
   </head>
   <body>
     <form id="form" class="settings">
-      <h1>Settings</h1>
+      <div class="content">
+        <h1>Settings</h1>
 
-      <fieldset>
-        <legend>Polling</legend>
-        <label>Poll interval (seconds)
-          <input name="pollIntervalSec" type="number" min="10" step="1" required />
-        </label>
-        <label>Mark stale after (seconds)
-          <input name="staleAfterSec" type="number" min="10" step="1" required />
-        </label>
-        <label>Warn thresholds (%, comma separated)
-          <input name="warnThresholds" type="text" placeholder="75,90,100" required />
-        </label>
-        <label class="check">
-          <input name="debugRaw" type="checkbox" /> Keep raw API responses in snapshots
-        </label>
-        <label class="check">
-          <input name="showAccountEmail" type="checkbox" /> Show account email on each card
-        </label>
-      </fieldset>
+        <fieldset>
+          <legend>Polling</legend>
+          <div class="card">
+            <label class="row">
+              <span class="row-text">
+                <span class="row-label">Poll interval</span>
+                <span class="row-hint">In seconds</span>
+              </span>
+              <input name="pollIntervalSec" type="number" min="10" step="1" required />
+            </label>
+            <label class="row">
+              <span class="row-text">
+                <span class="row-label">Mark stale after</span>
+                <span class="row-hint">In seconds</span>
+              </span>
+              <input name="staleAfterSec" type="number" min="10" step="1" required />
+            </label>
+            <label class="row">
+              <span class="row-text">
+                <span class="row-label">Warn thresholds</span>
+                <span class="row-hint">Percent, comma separated</span>
+              </span>
+              <input name="warnThresholds" type="text" placeholder="75,90,100" required />
+            </label>
+            <label class="row">
+              <span class="row-text">
+                <span class="row-label">Keep raw API responses in snapshots</span>
+              </span>
+              <input name="debugRaw" type="checkbox" class="switch" />
+            </label>
+            <label class="row">
+              <span class="row-text">
+                <span class="row-label">Show account email on each card</span>
+              </span>
+              <input name="showAccountEmail" type="checkbox" class="switch" />
+            </label>
+          </div>
+        </fieldset>
 
-      <fieldset>
-        <legend>Widget</legend>
-        <label>Layout
-          <select name="layout">
-            <option value="vertical">Vertical (stacked)</option>
-            <option value="horizontal">Horizontal (side by side)</option>
-          </select>
-        </label>
-        <label>Width (height follows the content)
-          <input name="widgetWidth" type="number" min="120" max="2000" required />
-        </label>
-        <label>Desktop mode
-          <select name="desktopMode">
-            <option value="topmost">Always on top</option>
-            <option value="wallpaper">Pinned to desktop (behind windows)</option>
-          </select>
-        </label>
-        <p class="hint">
-          Pinned to desktop and click-through both make the widget unclickable. To get back:
-          left-click the tray icon, press the settings shortcut, or use the tray menu.
-        </p>
-        <label class="check">
-          <input name="clickThrough" type="checkbox" /> Click-through (mouse passes to windows beneath)
-        </label>
-        <label class="check">
-          <input name="showSystemStats" type="checkbox" /> Show system monitor (CPU, RAM, network, disk, top processes)
-        </label>
-        <label>Show/hide widget shortcut
-          <input name="toggleShortcut" type="text" placeholder="ctrl+alt+u" required />
-        </label>
-        <label>Open settings shortcut (works even when the widget cannot be clicked)
-          <input name="settingsShortcut" type="text" placeholder="ctrl+alt+s" required />
-        </label>
-      </fieldset>
+        <fieldset>
+          <legend>Widget</legend>
+          <div class="card">
+            <label class="row">
+              <span class="row-text">
+                <span class="row-label">Layout</span>
+              </span>
+              <select name="layout">
+                <option value="vertical">Stacked</option>
+                <option value="horizontal">Side by side</option>
+              </select>
+            </label>
+            <label class="row">
+              <span class="row-text">
+                <span class="row-label">Account view</span>
+                <span class="row-hint">How each account's limits are drawn</span>
+              </span>
+              <select name="accountView">
+                <option value="meter">Meter</option>
+                <option value="plot">Pace plot</option>
+                <option value="gauge">Gauge</option>
+              </select>
+            </label>
+            <label class="row">
+              <span class="row-text">
+                <span class="row-label">Width</span>
+                <span class="row-hint">Height follows the content</span>
+              </span>
+              <input name="widgetWidth" type="number" min="120" max="2000" required />
+            </label>
+            <label class="row">
+              <span class="row-text">
+                <span class="row-label">Desktop mode</span>
+                <span class="row-hint">Pinned stays behind other windows</span>
+              </span>
+              <select name="desktopMode">
+                <option value="topmost">Always on top</option>
+                <option value="wallpaper">Pinned to desktop</option>
+              </select>
+            </label>
+            <div class="row row-note">
+              <p class="note">
+                Pinned to desktop and click-through both make the widget unclickable. To get back,
+                left-click the tray icon, press the settings shortcut, or use the tray menu.
+              </p>
+            </div>
+            <label class="row">
+              <span class="row-text">
+                <span class="row-label">Click-through</span>
+                <span class="row-hint">Mouse passes to windows beneath</span>
+              </span>
+              <input name="clickThrough" type="checkbox" class="switch" />
+            </label>
+            <label class="row">
+              <span class="row-text">
+                <span class="row-label">Show system monitor</span>
+                <span class="row-hint">CPU, RAM, network, disk, top processes</span>
+              </span>
+              <input name="showSystemStats" type="checkbox" class="switch" />
+            </label>
+            <label class="row">
+              <span class="row-text">
+                <span class="row-label">Show/hide widget shortcut</span>
+              </span>
+              <input name="toggleShortcut" type="text" class="mono" placeholder="ctrl+alt+u" required />
+            </label>
+            <label class="row">
+              <span class="row-text">
+                <span class="row-label">Open settings shortcut</span>
+                <span class="row-hint">Works when the widget is unclickable</span>
+              </span>
+              <input name="settingsShortcut" type="text" class="mono" placeholder="ctrl+alt+s" required />
+            </label>
+          </div>
+        </fieldset>
 
-      <fieldset>
-        <legend>Startup</legend>
-        <label class="check">
-          <input name="launchAtLogin" type="checkbox" /> Start automatically when I sign in to Windows
-        </label>
-      </fieldset>
+        <fieldset>
+          <legend>Startup</legend>
+          <div class="card">
+            <label class="row">
+              <span class="row-text">
+                <span class="row-label">Start automatically when I sign in to Windows</span>
+              </span>
+              <input name="launchAtLogin" type="checkbox" class="switch" />
+            </label>
+          </div>
+        </fieldset>
 
-      <fieldset>
-        <legend>Accounts</legend>
-        <p class="hint">Accounts are edited in the config file. Restart the app after changing them.</p>
-        <code id="config-path">...</code>
-      </fieldset>
+        <fieldset>
+          <legend>Accounts</legend>
+          <div class="card card-body">
+            <p class="body-text">Accounts are edited in the config file. Restart the app after changing them.</p>
+            <code id="config-path">...</code>
+          </div>
+        </fieldset>
+      </div>
 
       <div class="actions">
-        <span id="status" class="status"></span>
-        <button type="button" id="btn-close">Close</button>
+        <span id="status" class="status" role="status"></span>
+        <button type="button" id="btn-close" class="secondary">Close</button>
         <button type="submit" id="btn-save" class="primary">Save</button>
       </div>
     </form>

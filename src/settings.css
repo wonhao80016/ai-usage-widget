@@ -1,14 +1,30 @@
 :root {
   color-scheme: dark;
-  --bg: #1b1b20;
-  --panel: #24242b;
-  --fg: #e8e8ea;
-  --muted: #9a9aa3;
-  --accent: #d97757;
-  --error: #e5533d;
-  font-family: "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+  --bg: #141415;
+  --card: #19191b;
+  --raised: #232325;
+  --raised-hover: #2a2a2d;
+  --hairline: rgba(237, 237, 237, 0.08);
+  --hairline-strong: rgba(237, 237, 237, 0.16);
+  --focus-ring: rgba(237, 237, 237, 0.4);
+  --text: #ededed;
+  --text-2: #a1a1a6;
+  --text-3: #85858b;
+  --crit: #e5484d;
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --mono: "Cascadia Mono", Consolas, monospace;
+  font-family: "Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
   font-size: 13px;
-  color: var(--fg);
+  line-height: 20px;
+  font-weight: 400;
+  color: var(--text);
+  background: var(--bg);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
 }
 
 body {
@@ -17,122 +33,280 @@ body {
 }
 
 .settings {
-  padding: 16px 20px 20px;
+  min-height: 100vh;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+}
+
+.content {
+  flex: 1;
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
 }
 
 h1 {
+  margin: 0;
   font-size: 16px;
-  margin: 0 0 4px;
+  line-height: 24px;
+  font-weight: 500;
 }
 
 fieldset {
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 8px;
-  background: var(--panel);
-  padding: 10px 14px 14px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
 }
 
 legend {
-  color: var(--muted);
-  font-size: 11px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  padding: 0 6px;
+  float: left;
+  width: 100%;
+  padding: 0;
+  margin: 0 0 8px;
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 500;
+  color: var(--text);
 }
 
-label {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  font-size: 12px;
-  color: var(--muted);
-}
-
-label.check {
-  flex-direction: row;
-  align-items: center;
-  gap: 8px;
-  color: var(--fg);
+.card {
+  clear: both;
+  background: var(--card);
+  border: 1px solid var(--hairline);
+  border-radius: 12px;
 }
 
 .row {
   display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 44px;
+  padding: 4px 16px;
+}
+
+.row + .row {
+  border-top: 1px solid var(--hairline);
+}
+
+.row-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.row-label {
+  color: var(--text);
+}
+
+.row-hint {
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--text-3);
+}
+
+.row-note {
+  padding: 12px 16px;
+}
+
+.note {
+  margin: 0;
+  padding: 12px;
+  border-radius: 8px;
+  background: var(--raised);
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--text-2);
+}
+
+.card-body {
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
   gap: 12px;
 }
 
-.row label {
-  flex: 1;
+.body-text {
+  margin: 0;
+  color: var(--text-2);
+}
+
+code {
+  display: block;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--raised);
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--text-2);
+  word-break: break-all;
+  user-select: text;
+  cursor: text;
 }
 
 input[type="number"],
 input[type="text"],
 select {
-  background: #15151a;
-  color: var(--fg);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  border-radius: 6px;
-  padding: 6px 8px;
+  flex: none;
+  width: 160px;
+  height: 32px;
+  padding: 0 12px;
+  background: var(--raised);
+  color: var(--text);
+  border: 1px solid var(--hairline);
+  border-radius: 8px;
   font: inherit;
+  transition: border-color 160ms var(--ease);
 }
 
-input:focus,
-select:focus {
-  outline: 1px solid var(--accent);
+select {
+  padding-right: 8px;
 }
 
-.hint {
-  margin: 0;
-  color: var(--muted);
+input.mono {
+  font-family: var(--mono);
   font-size: 12px;
 }
 
-code {
-  font-size: 11px;
-  color: var(--muted);
-  word-break: break-all;
-  user-select: text;
+input::placeholder {
+  color: var(--text-3);
+}
+
+input[type="number"]:hover,
+input[type="text"]:hover,
+select:hover {
+  border-color: var(--hairline-strong);
+}
+
+input:focus,
+select:focus,
+button:focus {
+  outline: none;
+}
+
+input:focus-visible,
+select:focus-visible,
+button:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+input:user-invalid {
+  border-color: var(--crit);
+}
+
+.switch {
+  appearance: none;
+  flex: none;
+  position: relative;
+  width: 32px;
+  height: 20px;
+  margin: 0;
+  border-radius: 10px;
+  background: var(--hairline-strong);
+  cursor: pointer;
+  transition: background-color 160ms var(--ease);
+}
+
+.switch::before {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--text-2);
+  transition:
+    transform 160ms var(--ease),
+    background-color 160ms var(--ease);
+}
+
+.switch:checked {
+  background: var(--text);
+}
+
+.switch:checked::before {
+  transform: translateX(12px);
+  background: var(--bg);
+}
+
+label.row:has(.switch) {
+  cursor: pointer;
 }
 
 .actions {
+  position: sticky;
+  bottom: 0;
   display: flex;
   align-items: center;
   gap: 8px;
-  justify-content: flex-end;
+  padding: 16px 24px;
+  background: var(--bg);
+  border-top: 1px solid var(--hairline);
 }
 
 .status {
   flex: 1;
+  min-width: 0;
   font-size: 12px;
-  color: var(--muted);
+  line-height: 16px;
+  color: var(--text-3);
 }
 
 .status.error {
-  color: var(--error);
+  color: var(--crit);
 }
 
 button {
-  background: #2e2e36;
-  color: var(--fg);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  border-radius: 6px;
-  padding: 6px 14px;
+  height: 32px;
+  padding: 0 16px;
+  border: 1px solid transparent;
+  border-radius: 8px;
   font: inherit;
+  font-weight: 500;
   cursor: pointer;
+  transition:
+    background-color 160ms var(--ease),
+    border-color 160ms var(--ease),
+    transform 120ms var(--ease);
+}
+
+button:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+button.secondary {
+  background: var(--raised);
+  border-color: var(--hairline);
+  color: var(--text);
+}
+
+button.secondary:hover:not(:disabled) {
+  background: var(--raised-hover);
+  border-color: var(--hairline-strong);
 }
 
 button.primary {
-  background: var(--accent);
-  border-color: transparent;
-  color: #fff;
+  background: var(--text);
+  color: var(--bg);
+}
+
+button.primary:hover:not(:disabled) {
+  background: #ffffff;
 }
 
 button:disabled {
-  opacity: 0.6;
+  opacity: 0.5;
   cursor: default;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before {
+    transition: none !important;
+  }
 }

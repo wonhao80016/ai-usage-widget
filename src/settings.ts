@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import type { DesktopMode, Layout, Settings } from "./types";
+import type { AccountView, DesktopMode, Layout, Settings } from "./types";
 
 const form = document.getElementById("form") as HTMLFormElement;
 const statusEl = document.getElementById("status") as HTMLElement;
@@ -90,6 +90,7 @@ const codecs: { [K in Key]: Codec<Settings[K]> } = {
   debugRaw: checkbox("debugRaw"),
   showAccountEmail: checkbox("showAccountEmail"),
   layout: choice<Layout>("layout"),
+  accountView: choice<AccountView>("accountView"),
   widgetWidth: numberField("widgetWidth", "Width"),
   desktopMode: choice<DesktopMode>("desktopMode"),
   clickThrough: checkbox("clickThrough"),
