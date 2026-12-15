@@ -34,8 +34,6 @@ AI Usage Widget keeps the answer on your desktop:
 
 <sub>The three account views, with fictional sample data. Meter is the default.</sub>
 
-<br><br>
-
 <img src="docs/images/horizontal.png" alt="The widget in the side-by-side layout, with Claude and Codex accounts next to each other above the system monitor" width="640">
 
 <sub>Side-by-side layout.</sub>

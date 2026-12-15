@@ -34,8 +34,6 @@ AI Usage Widget 把答案放在桌面上：
 
 <sub>三種帳號視圖，資料為虛構範例。預設是 Meter。</sub>
 
-<br><br>
-
 <img src="docs/images/horizontal.png" alt="並排版面：Claude 與 Codex 帳號左右排列，下方是系統監控" width="640">
 
 <sub>並排版面。</sub>
